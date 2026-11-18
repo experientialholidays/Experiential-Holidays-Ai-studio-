@@ -18,11 +18,7 @@
             return window.db;
         }
         if (typeof firebase !== 'undefined' && firebase.firestore) {
-            const instance = firebase.firestore();
-            try {
-                instance.settings({ experimentalAutoDetectLongPolling: true });
-            } catch(e) {}
-            return instance;
+            return firebase.firestore();
         }
         return null;
     }

@@ -37,6 +37,9 @@
         });
     </script>
 
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+    <link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin>
+    <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght=400;600;700;800&display=swap" rel="stylesheet">
     <script src="/config.js"></script>
@@ -415,11 +418,7 @@
             firebase.initializeApp(firebaseConfig);
         }
         const db = firebase.firestore();
-        try {
-            db.settings({ experimentalAutoDetectLongPolling: true });
-        } catch(e) {
-            // Settings already initialized
-        }
+        window.db = db;
         const urlParams = new URLSearchParams(window.location.search);
         let experienceId = urlParams.get('id');
         if (!experienceId) {
@@ -765,7 +764,7 @@
             } else if (isImage(url)) {
                 mediaHtml = `
                 <div class="carousel-item" onclick="openLightbox(${index})">
-                    <img src="${url}" class="carousel-image" loading="lazy">
+                    <img src="${url}" class="carousel-image" loading="lazy" decoding="async">
                 </div>`;
             } else if (pdfFile) {
                 mediaHtml = `
@@ -1200,7 +1199,7 @@
                     <iframe src="https://www.youtube.com/embed/${ytId}?autoplay=1" style="width:min(96vw,1200px);height:min(80vh,700px);border-radius:22px;" allow="autoplay; fullscreen" allowfullscreen></iframe>
                 `;
             } else if (isImage(url)) {
-                container.innerHTML = `<img src="${url}" loading="lazy" alt="Media">`;
+                container.innerHTML = `<img src="${url}" loading="lazy" decoding="async" alt="Media">`;
             } else if (pdfFile) {
                 container.innerHTML = `
                     <iframe src="https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(url)}" style="width:96vw;height:92vh;background:white;border-radius:18px;"></iframe>

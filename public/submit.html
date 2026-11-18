@@ -1169,16 +1169,23 @@ if (flexibleDatesCheckbox) {
                     rawMoreDetails = 'https://' + rawMoreDetails;
                 }
 
+                const isFlexibleChecked = document.getElementById('flexibleDates').checked || false;
+                const cleanStartDate = document.getElementById('startDate').value || "";
+                let cleanEndDate = document.getElementById('endDate').value || "";
+                if (!isFlexibleChecked && !cleanEndDate && cleanStartDate) {
+                    cleanEndDate = cleanStartDate;
+                }
+
                 const data = {
                     retreatName: document.getElementById('retreatName').value,
                     hostEmail: auth.currentUser.email,
                     state: document.getElementById('state').value,
                     city: document.getElementById('city').value,
-                    startDate: document.getElementById('startDate').value || "",
+                    startDate: cleanStartDate,
                     startTime: document.getElementById('startTime').value || "",
-                    endDate: document.getElementById('endDate').value || "",
+                    endDate: cleanEndDate,
                     endTime: document.getElementById('endTime').value || "",
-                    flexibleDates: document.getElementById('flexibleDates').checked || false,
+                    flexibleDates: isFlexibleChecked,
                     description: document.getElementById('description').value,
                     hashtags: hashtagsArray,
                     categories: selectedMainCats,
@@ -1206,6 +1213,7 @@ if (flexibleDatesCheckbox) {
                     data.views = 0;
                     data.whatsappClicks = 0;
                     data.externalLinkClicks = 0;
+                    data.isHidden = false;
                 } else {
                     data.lastUpdated = Date.now();
                 }

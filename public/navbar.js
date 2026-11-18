@@ -1,5 +1,6 @@
 // navbar.js
-const logoUrl = "https://firebasestorage.googleapis.com/v0/b/submit-a.firebasestorage.app/o/LogoExpHol.png?alt=media&token=abb2ac3b-9c43-46b9-9d03-34219556da5e";
+const logoFallbackUrl = "https://firebasestorage.googleapis.com/v0/b/submit-a.firebasestorage.app/o/LogoExpHol.png?alt=media&token=abb2ac3b-9c43-46b9-9d03-34219556da5e";
+const logoUrl = "/assets/logo.webp";
 
 const navbarHTML = `
     <nav class="bg-white px-3 py-2.5 sm:py-3 sticky top-0 z-50 border-b shadow-sm" style="border-bottom-color: var(--border-soft);">
@@ -7,7 +8,7 @@ const navbarHTML = `
             <!-- Left Side: Logo + Title + Subtitle -->
             <div class="flex items-center gap-2.5 sm:gap-3.5 flex-1 min-w-0 mr-1 sm:mr-2">
                 <a href="/" class="shrink-0 flex items-center">
-                    <img id="header-logo" src="${logoUrl}" alt="Experiential Holidays Logo" class="h-9 sm:h-11 md:h-12 w-auto object-contain">
+                    <img id="header-logo" src="${logoUrl}" onerror="this.onerror=null;this.src='/assets/logo.png';" width="48" height="48" decoding="async" alt="Experiential Holidays Logo" class="h-9 sm:h-11 md:h-12 w-auto object-contain">
                 </a>
                 <div class="flex flex-col justify-center flex-1 min-w-0">
                     <h1 class="text-sm sm:text-base md:text-xl font-black tracking-widest uppercase text-stone-800 leading-tight truncate"> 

@@ -37,13 +37,12 @@
         });
     </script>
 
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+    <link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin>
+    <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght=400;600;700;800&display=swap" rel="stylesheet">
-    <script src="/config.js?v=1.2"></script>
-    
-    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
-    <script src="/search-tracker.js"></script>
 
     <!-- Schema.org Rich Snippets -->
     <script type="application/ld+json">
@@ -396,8 +395,6 @@
             pointer-events: none;
         }
     </style>
-    <link href="https://cdn.jsdelivr.net/npm/tom-select@2.2.2/dist/css/tom-select.css" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/tom-select@2.2.2/dist/js/tom-select.complete.min.js"></script>
 </head>
     
 <body class="pb-10">
@@ -511,7 +508,17 @@
         <div id="resultCount" class="text-xs font-extrabold text-[#a37c6b] uppercase mt-4 md:mt-5 tracking-widest"></div>
     </div>
 
-    <div id="cardContainer" class="card-grid"></div>
+    <div id="cardContainer" class="card-grid">
+        <div class="card animate-pulse pointer-events-none"><div class="card-media-container bg-stone-200/70"></div><div class="card-body space-y-3"><div class="h-4 w-24 bg-stone-200 rounded-full"></div><div class="h-6 w-3/4 bg-stone-200 rounded"></div><div class="h-4 w-1/2 bg-stone-100 rounded"></div><div class="h-4 w-2/3 bg-stone-100 rounded"></div></div></div>
+        <div class="card animate-pulse pointer-events-none"><div class="card-media-container bg-stone-200/70"></div><div class="card-body space-y-3"><div class="h-4 w-24 bg-stone-200 rounded-full"></div><div class="h-6 w-3/4 bg-stone-200 rounded"></div><div class="h-4 w-1/2 bg-stone-100 rounded"></div><div class="h-4 w-2/3 bg-stone-100 rounded"></div></div></div>
+        <div class="card animate-pulse pointer-events-none hidden md:block"><div class="card-media-container bg-stone-200/70"></div><div class="card-body space-y-3"><div class="h-4 w-24 bg-stone-200 rounded-full"></div><div class="h-6 w-3/4 bg-stone-200 rounded"></div><div class="h-4 w-1/2 bg-stone-100 rounded"></div><div class="h-4 w-2/3 bg-stone-100 rounded"></div></div></div>
+    </div>
+
+    <script src="/config.js?v=1.2"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="/search-tracker.js"></script>
 
     <script>
         // Enforce manual scroll restoration on fresh load
@@ -549,11 +556,9 @@
             firebase.initializeApp(firebaseConfig);
         }
         const db = firebase.firestore();
-        try {
-            db.settings({ experimentalAutoDetectLongPolling: true });
-        } catch(e) {
-            // Settings already initialized
-        }
+        window.db = db;
+        const auth = firebase.auth();
+        const provider = new firebase.auth.GoogleAuthProvider();
 
         let allData = [];
         let activeCategory = null; // fallback for backward compatibility
@@ -945,11 +950,8 @@
             }
         }
 
-        // Real-time Database Stream Listener
-        db.collection('retreats').onSnapshot((snapshot) => {
-            document.getElementById('connectionStatus').innerText = "Connected Live to Firestore";
-            allData = [];
-            
+        // Fetch ONLY active (non-expired) and flexible-date retreats upfront (skips all past/expired docs)
+        (function loadActiveRetreats() {
             const now = new Date();
             const currentDateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
             const currentTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -975,109 +977,152 @@
                 );
             }
 
-            snapshot.forEach((doc) => {
-                try {
-                    const r = doc.data();
-                    if (r.isHidden) return;
-                    
-                    let end_date = String(r.endDate || '').trim();
-                    let end_time = String(r.endTime || '').trim();
-                    let start_date = String(r.startDate || '').trim();
-                    let start_time = String(r.startTime || '').trim();
-                    
-                    if (!end_date || end_date === 'undefined') {
-                        end_date = start_date;
-                        end_time = start_time;
+            Promise.all([
+                db.collection('retreats').where('endDate', '>=', currentDateStr).get(),
+                db.collection('retreats').where('flexibleDates', '==', true).get()
+            ]).then(([datedSnap, flexSnap]) => {
+                document.getElementById('connectionStatus').innerText = "Connected Live to Firestore";
+                allData = [];
+
+                const seenIds = new Set();
+                const docs = [];
+                datedSnap.forEach((doc) => {
+                    if (!seenIds.has(doc.id)) {
+                        seenIds.add(doc.id);
+                        docs.push(doc);
                     }
-                    if (!end_time || end_time === 'undefined') end_time = "23:59";
-                    if (end_time.length === 4 && end_time[1] === ':') end_time = "0" + end_time;
-                    
-                    const isFlexible = !!r.flexibleDates;
-                    if (!isFlexible) {
-                        const startObj = parseDateTime(start_date, start_time, "00:00");
-                        const endObj = parseDateTime(end_date, end_time, "23:59");
-                        if (startObj && endObj) {
-                            const midMs = (startObj.getTime() + endObj.getTime()) / 2;
-                            if (now.getTime() > midMs) {
-                                return; // Skip since the mid-day (halfway point) has crossed
-                            }
-                        } else if (end_date && end_date !== 'undefined' && (end_date < currentDateStr || (end_date === currentDateStr && end_time < currentTimeStr))) {
-                            return; // Fallback: Skip expired experiences
+                });
+                flexSnap.forEach((doc) => {
+                    if (!seenIds.has(doc.id)) {
+                        seenIds.add(doc.id);
+                        docs.push(doc);
+                    }
+                });
+
+                docs.forEach((doc) => {
+                    try {
+                        const r = doc.data();
+                        if (r.isHidden) return;
+
+                        let end_date = String(r.endDate || '').trim();
+                        let end_time = String(r.endTime || '').trim();
+                        let start_date = String(r.startDate || '').trim();
+                        let start_time = String(r.startTime || '').trim();
+
+                        if (!end_date || end_date === 'undefined') {
+                            end_date = start_date;
+                            end_time = start_time;
                         }
+                        if (!end_time || end_time === 'undefined') end_time = "23:59";
+                        if (end_time.length === 4 && end_time[1] === ':') end_time = "0" + end_time;
+
+                        const isFlexible = !!r.flexibleDates;
+                        if (!isFlexible) {
+                            const startObj = parseDateTime(start_date, start_time, "00:00");
+                            const endObj = parseDateTime(end_date, end_time, "23:59");
+                            if (startObj && endObj) {
+                                const midMs = (startObj.getTime() + endObj.getTime()) / 2;
+                                if (now.getTime() > midMs) {
+                                    return; // Skip since the mid-day (halfway point) has crossed
+                                }
+                            } else if (end_date && end_date !== 'undefined' && (end_date < currentDateStr || (end_date === currentDateStr && end_time < currentTimeStr))) {
+                                return; // Fallback: Skip expired experiences
+                            }
+                        }
+
+                        let media = Array.isArray(r.fileUrls) ? [...r.fileUrls] : [];
+                        let v_links = Array.isArray(r.videoLinks) ? [...r.videoLinks] : [];
+                        media = media.concat(v_links);
+                        let cats = Array.isArray(r.categories) ? r.categories : [];
+                        let subCats = Array.isArray(r.subCategories) ? r.subCategories : [];
+                        let hashtags = Array.isArray(r.hashtags) ? r.hashtags : [];
+                        let extLinks = Array.isArray(r.externalLinks) ? r.externalLinks : [];
+
+                        const nameStr = String(r.retreatName || 'Untitled');
+                        const cityStr = String(r.city || '');
+                        const stateStr = String(r.state || '');
+                        const costStr = String(r.contribution || '');
+                        const incStr = String(r.inclusionsExclusions || '');
+                        const orgStr = String(r.orgInfo || '');
+                        const cNameStr = String(r.contactName || '');
+                        const cEmailStr = String(r.orgContactEmail || '');
+                        const cPhoneStr = String(r.contactWhatsApp || '');
+                        const cNumStr = String(r.contactNumber || '');
+                        const startDisp = formatDisplayDate(start_date);
+                        const endDisp = formatDisplayDate(end_date);
+
+                        const _searchableText = [
+                            nameStr, cityStr, stateStr, costStr, incStr, orgStr,
+                            cNameStr, cEmailStr, cPhoneStr, cNumStr,
+                            startDisp, endDisp, start_date, end_date,
+                            cats.join(' '), subCats.join(' '), hashtags.join(' '), extLinks.join(' ')
+                        ].join(' ').toLowerCase();
+
+                        allData.push({
+                            id: doc.id,
+                            Name: nameStr,
+                            Description: String(r.description || ''),
+                            Categories: cats,
+                            SubCategories: subCats,
+                            Hashtags: hashtags,
+                            State: stateStr,
+                            City: cityStr,
+                            Start: start_date,
+                            StartDisplay: startDisp,
+                            StartTime: start_time,
+                            End: end_date,
+                            EndDisplay: endDisp,
+                            EndTime: end_time,
+                            Cost: costStr,
+                            Inclusions: incStr,
+                            Org: orgStr,
+                            CName: cNameStr,
+                            CEmail: cEmailStr,
+                            CPhone: cPhoneStr,
+                            CNum: cNumStr,
+                            ExternalLinks: extLinks,
+                            mediaPriority: String(r.mediaPriority || 'youtube_first'),
+                            moreDetailsLink: String(r.moreDetailsLink || ''),
+                            MediaArray: media,
+                            Timestamp: r.timestamp || Date.now(),
+                            FlexibleDates: isFlexible,
+                            slug: String(r.slug || ''),
+                            _searchableText
+                        });
+                    } catch (err) {
+                        console.error("Error parsing document data:", doc.id, err);
+                    }
+                });
+
+                allData.sort((a, b) => {
+                    const startA = a.FlexibleDates && !a.Start ? "9999-12-31" : (a.Start || "");
+                    const startB = b.FlexibleDates && !b.Start ? "9999-12-31" : (b.Start || "");
+
+                    if (!startA && startB) return 1;
+                    if (startA && !startB) return -1;
+                    if (!startA && !startB) {
+                        return a.Name.localeCompare(b.Name);
                     }
 
-                    let media = Array.isArray(r.fileUrls) ? [...r.fileUrls] : [];
-                    let v_links = Array.isArray(r.videoLinks) ? [...r.videoLinks] : [];
-                    media = media.concat(v_links);
-                    let cats = Array.isArray(r.categories) ? r.categories : [];
-                    let subCats = Array.isArray(r.subCategories) ? r.subCategories : [];
+                    let timeA = a.StartTime || "00:00";
+                    let timeB = b.StartTime || "00:00";
+                    if (timeA.length === 4 && timeA[1] === ':') timeA = "0" + timeA;
+                    if (timeB.length === 4 && timeB[1] === ':') timeB = "0" + timeB;
 
-                    allData.push({
-                        id: doc.id,
-                        Name: String(r.retreatName || 'Untitled'),
-                        Description: String(r.description || ''), 
-                        Categories: cats,
-                        SubCategories: subCats,
-                        Hashtags: Array.isArray(r.hashtags) ? r.hashtags : [],
-                        State: String(r.state || ''),
-                        City: String(r.city || ''),
-                        Start: start_date,
-                        StartDisplay: formatDisplayDate(start_date),
-                        StartTime: start_time,
-                        End: end_date,
-                        EndDisplay: formatDisplayDate(end_date),
-                        EndTime: end_time,
-                        Cost: String(r.contribution || ''),
-                        Inclusions: String(r.inclusionsExclusions || ''),
-                        Org: String(r.orgInfo || ''),
-                        CName: String(r.contactName || ''),
-                        CEmail: String(r.orgContactEmail || ''),
-                        CPhone: String(r.contactWhatsApp || ''),
-                        CNum: String(r.contactNumber || ''),
-                        ExternalLinks: Array.isArray(r.externalLinks) ? r.externalLinks : [],
-                        mediaPriority: String(r.mediaPriority || 'youtube_first'),
-                        moreDetailsLink: String(r.moreDetailsLink || ''),
-                        MediaArray: media,
-                        Timestamp: r.timestamp || Date.now(),
-                        FlexibleDates: isFlexible,
-                        slug: String(r.slug || '')
-                    });
-                } catch (err) {
-                    console.error("Error parsing document data:", doc.id, err);
-                }
+                    return startA.localeCompare(startB) ||
+                           timeA.localeCompare(timeB) ||
+                           a.Name.localeCompare(b.Name);
+                });
+
+                initFilterUI();
+                runFilter();
+            }).catch((error) => {
+                const el = document.getElementById('connectionStatus');
+                el.innerText = "Connection Failed: " + error.message;
+                el.style.display = 'block';
+                console.error("Firestore Error:", error);
             });
-
-            allData.sort((a, b) => {
-                // 1. Handle entries with no dates (push to bottom)
-                const startA = a.FlexibleDates && !a.Start ? "9999-12-31" : (a.Start || "");
-                const startB = b.FlexibleDates && !b.Start ? "9999-12-31" : (b.Start || "");
-
-                if (!startA && startB) return 1;
-                if (startA && !startB) return -1;
-                if (!startA && !startB) {
-                    return a.Name.localeCompare(b.Name); 
-                }
-
-                // 2. Format times for clean comparison
-                let timeA = a.StartTime || "00:00";
-                let timeB = b.StartTime || "00:00";
-                if (timeA.length === 4 && timeA[1] === ':') timeA = "0" + timeA;
-                if (timeB.length === 4 && timeB[1] === ':') timeB = "0" + timeB;
-    
-                // 3. Sort by Date -> If same, sort by Time -> If same, sort Alphabetically by Name
-                return startA.localeCompare(startB) || 
-                       timeA.localeCompare(timeB) || 
-                       a.Name.localeCompare(b.Name);
-            });
-
-            initFilterUI();
-            runFilter();
-        }, (error) => {
-            const el = document.getElementById('connectionStatus');
-            el.innerText = "Connection Failed: " + error.message;
-            el.style.display = 'block';
-            console.error("Firestore Error:", error);
-        });
+        })();
 
         // Media Parsing Functions
         function getYouTubeId(url) {
@@ -1108,150 +1153,213 @@
             );
         }
 
-        // Card Rendering
+        // Batched Lazy Card Rendering + True Image & Video Lazy Loading
+        const CARDS_BATCH_SIZE = 12;
+        let currentFilteredCards = [];
+        let renderedCardsCount = 0;
+        let cardBatchObserver = null;
+        let videoObserver = null;
+
+        function buildCardHtml(item, globalIndex) {
+            const cats = (item.SubCategories || []).map(c => `<span class="cat-badge mr-1">${c}</span>`).join('');
+            let mediaArr = item.MediaArray;
+            let primaryMedia = '';
+
+            const ytUrl = mediaArr.find(url => typeof url === 'string' && (url.includes('youtube.com') || url.includes('youtu.be')));
+            const instaUrl = mediaArr.find(url => typeof url === 'string' && url.includes('instagram.com'));
+            const imgUrl = mediaArr.find(url => typeof url === 'string' && !url.includes('youtube.com') && !url.includes('youtu.be') && !url.includes('instagram.com') && !isPdf(url));
+            const pdfUrl = mediaArr.find(url => isPdf(url));
+
+            const ytId = getYouTubeId(ytUrl);
+            const instaId = getInstagramId(instaUrl);
+
+            const priority = item.mediaPriority || 'youtube_first';
+            let selectedType = '';
+
+            if (priority === 'image_first') {
+                if (imgUrl) selectedType = 'image';
+                else if (instaId) selectedType = 'instagram';
+                else if (ytId) selectedType = 'youtube';
+                else if (pdfUrl) selectedType = 'pdf';
+            } else if (priority === 'instagram_first') {
+                if (instaId) selectedType = 'instagram';
+                else if (imgUrl) selectedType = 'image';
+                else if (ytId) selectedType = 'youtube';
+                else if (pdfUrl) selectedType = 'pdf';
+            } else {
+                if (ytId) selectedType = 'youtube';
+                else if (instaId) selectedType = 'instagram';
+                else if (imgUrl) selectedType = 'image';
+                else if (pdfUrl) selectedType = 'pdf';
+            }
+
+            if (selectedType === 'youtube') {
+                primaryMedia = `
+                <iframe
+                    data-src="https://www.youtube.com/embed/${ytId}?autoplay=1&mute=1&loop=1&playlist=${ytId}&controls=0&playsinline=1"
+                    loading="lazy"
+                    class="w-full h-full border-0 pointer-events-none lazy-video"
+                    tabindex="-1"
+                    aria-hidden="true"
+                    allow="autoplay; encrypted-media"
+                    allowfullscreen>
+                </iframe>`;
+            } else if (selectedType === 'image') {
+                const imgLoadingAttr = globalIndex < 2 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
+                primaryMedia = `<img src="${imgUrl}" ${imgLoadingAttr} decoding="async" class="absolute top-0 left-0 w-full h-full object-cover object-top" alt="${item.Name.replace(/"/g, '&quot;')}">`;
+            } else if (selectedType === 'instagram') {
+                primaryMedia = `
+                <iframe
+                    data-src="https://www.instagram.com/p/${instaId}/embed/"
+                    loading="lazy"
+                    class="w-full h-[160%] -mt-[75px] pointer-events-none lazy-video"
+                    tabindex="-1"
+                    aria-hidden="true"
+                    frameborder="0"
+                    scrolling="no"
+                    allowtransparency="true"
+                    onerror="this.parentNode.innerHTML='<div class=\\'absolute inset-0 flex items-center justify-center bg-gradient-to-br from-pink-500 via-red-500 to-yellow-500 text-white font-bold\\'>Instagram Reel</div>'">
+                </iframe>`;
+            } else if (selectedType === 'pdf') {
+                primaryMedia = `
+                <div class="absolute inset-0 flex flex-col items-center justify-center bg-stone-100 text-stone-600">
+                    <div class="text-6xl mb-4">📄</div>
+                    <div class="font-bold text-lg">PDF Document</div>
+                </div>`;
+            } else {
+                primaryMedia = `<img src="https://via.placeholder.com/600x400" loading="lazy" decoding="async" class="absolute top-0 left-0 w-full h-full object-contain" alt="Placeholder">`;
+            }
+
+            let hashtagsHtml = '';
+            if (item.Hashtags && item.Hashtags.length > 0) {
+                hashtagsHtml = `
+                    <p class="text-stone-500 text-base font-medium mt-1">
+                        ${item.Hashtags.join(' ')}
+                    </p>`;
+            }
+
+            return `
+            <div class="card relative" data-id="${item.id}" data-slug="${item.slug || ''}" data-name="${item.Name.replace(/"/g, '&quot;')}" onclick="window.trackClickAndNavigate(this)">
+                <div class="card-media-container">
+                    ${primaryMedia}
+                    <div class="absolute inset-0 bg-transparent z-10"></div>
+                </div>
+                <div class="card-body relative">
+                    <div class="mb-3 flex flex-wrap gap-1">${cats}</div>
+                    <h3>${item.Name}</h3>
+                    <p class="text-stone-500 text-base font-medium">📍 ${item.City ? item.City + ', ' : ''}${item.State ? item.State + ', ' : ''}India</p>
+                    <p class="text-stone-500 text-base font-medium">
+                        📅 ${item.FlexibleDates ? 'Flexible Dates' : (item.StartDisplay || item.Start) + (item.EndDisplay ? ' - ' + item.EndDisplay : '')}
+                    </p>
+                    ${hashtagsHtml}
+                </div>
+            </div>`;
+        }
+
+        function appendNextCardBatch() {
+            const container = document.getElementById('cardContainer');
+            if (!container) return;
+
+            const oldSentinel = document.getElementById('cards-load-sentinel');
+            if (oldSentinel) oldSentinel.remove();
+
+            if (renderedCardsCount >= currentFilteredCards.length) return;
+
+            const nextSlice = currentFilteredCards.slice(renderedCardsCount, renderedCardsCount + CARDS_BATCH_SIZE);
+            let batchHtml = '';
+            nextSlice.forEach((item, idx) => {
+                batchHtml += buildCardHtml(item, renderedCardsCount + idx);
+            });
+            renderedCardsCount += nextSlice.length;
+
+            container.insertAdjacentHTML('beforeend', batchHtml);
+
+            if (renderedCardsCount < currentFilteredCards.length) {
+                const remaining = currentFilteredCards.length - renderedCardsCount;
+                container.insertAdjacentHTML('beforeend', `
+                    <div id="cards-load-sentinel" class="col-span-full py-6 flex justify-center">
+                        <button type="button" onclick="window.appendNextCardBatch()" class="px-5 py-2.5 rounded-full bg-white border border-[#e8dad0] text-[#a37c6b] text-xs font-extrabold uppercase tracking-wider shadow-sm hover:bg-[#f5ede8] transition cursor-pointer">
+                            Load More (${remaining} remaining)
+                        </button>
+                    </div>
+                `);
+                const sentinelEl = document.getElementById('cards-load-sentinel');
+                if (sentinelEl) {
+                    if (!cardBatchObserver) {
+                        cardBatchObserver = new IntersectionObserver((entries) => {
+                            if (entries.some(e => e.isIntersecting)) {
+                                appendNextCardBatch();
+                            }
+                        }, { rootMargin: '400px 0px' });
+                    }
+                    cardBatchObserver.observe(sentinelEl);
+                }
+            }
+
+            observeVideos();
+        }
+        window.appendNextCardBatch = appendNextCardBatch;
+
         function renderCards(data) {
             document.getElementById('resultCount').innerText = `${data.length} Experiences found`;
-            let html = '';
-            
-            data.forEach(item => {
-                const cats = (item.SubCategories || []).map(c => `<span class="cat-badge mr-1">${c}</span>`).join('');
-                let mediaArr = item.MediaArray;
-                let primaryMedia = '';
-                
-                const ytUrl = mediaArr.find(url => typeof url === 'string' && (url.includes('youtube.com') || url.includes('youtu.be')));
-                const instaUrl = mediaArr.find(url => typeof url === 'string' && url.includes('instagram.com'));
-                const imgUrl = mediaArr.find(url => typeof url === 'string' && !url.includes('youtube.com') && !url.includes('youtu.be') && !url.includes('instagram.com') && !isPdf(url));
-                const pdfUrl = mediaArr.find(url => isPdf(url));
+            const container = document.getElementById('cardContainer');
+            if (cardBatchObserver) {
+                cardBatchObserver.disconnect();
+            }
+            currentFilteredCards = data;
+            renderedCardsCount = 0;
 
-                const ytId = getYouTubeId(ytUrl);
-                const instaId = getInstagramId(instaUrl);
+            if (!data || data.length === 0) {
+                container.innerHTML = '<p class="col-span-full text-center py-20 text-stone-400">No matching experiences found.</p>';
+                return;
+            }
 
-                // Determine dynamic media order
-                const priority = item.mediaPriority || 'youtube_first';
-                let selectedType = '';
-
-                if (priority === 'image_first') {
-                    if (imgUrl) selectedType = 'image';
-                    else if (instaId) selectedType = 'instagram';
-                    else if (ytId) selectedType = 'youtube';
-                    else if (pdfUrl) selectedType = 'pdf';
-                } else if (priority === 'instagram_first') {
-                    if (instaId) selectedType = 'instagram';
-                    else if (imgUrl) selectedType = 'image';
-                    else if (ytId) selectedType = 'youtube';
-                    else if (pdfUrl) selectedType = 'pdf';
-                } else {
-                    // Default: youtube_first (YouTube -> Instagram -> Image -> PDF)
-                    if (ytId) selectedType = 'youtube';
-                    else if (instaId) selectedType = 'instagram';
-                    else if (imgUrl) selectedType = 'image';
-                    else if (pdfUrl) selectedType = 'pdf';
-                }
-
-                if (selectedType === 'youtube') {
-                    primaryMedia = `
-                    <iframe
-                        data-src="https://www.youtube.com/embed/${ytId}?autoplay=1&mute=1&loop=1&playlist=${ytId}&controls=0&playsinline=1"
-                        class="w-full h-full border-0 pointer-events-none lazy-video"
-                        tabindex="-1"
-                        aria-hidden="true"
-                        allow="autoplay; encrypted-media"
-                        allowfullscreen>
-                    </iframe>`;
-                } else if (selectedType === 'image') {
-                    primaryMedia = `<img src="${imgUrl}" class="absolute top-0 left-0 w-full h-full object-cover object-top" alt="Experience Image">`;
-                } else if (selectedType === 'instagram') {
-                    primaryMedia = `
-                    <iframe
-                        data-src="https://www.instagram.com/p/${instaId}/embed/"
-                        class="w-full h-[160%] -mt-[75px] pointer-events-none lazy-video"
-                        tabindex="-1"
-                        aria-hidden="true"
-                        frameborder="0"
-                        scrolling="no"
-                        allowtransparency="true"
-                        onerror="this.parentNode.innerHTML='<div class=\\'absolute inset-0 flex items-center justify-center bg-gradient-to-br from-pink-500 via-red-500 to-yellow-500 text-white font-bold\\'>Instagram Reel</div>'">
-                    </iframe>`;
-                } else if (selectedType === 'pdf') {
-                    primaryMedia = `
-                    <div class="absolute inset-0 flex flex-col items-center justify-center bg-stone-100 text-stone-600">
-                        <div class="text-6xl mb-4">📄</div>
-                        <div class="font-bold text-lg">PDF Document</div>
-                    </div>`;
-                } else {
-                    primaryMedia = `<img src="https://via.placeholder.com/600x400" class="absolute top-0 left-0 w-full h-full object-contain" alt="Placeholder">`;
-                }
-
-                let hashtagsHtml = '';
-                if (item.Hashtags && item.Hashtags.length > 0) {
-                    hashtagsHtml = `
-                        <p class="text-stone-500 text-base font-medium mt-1">
-                            ${item.Hashtags.join(' ')}
-                        </p>`;
-                }
-
-                html += `
-                <div class="card relative" data-id="${item.id}" data-slug="${item.slug || ''}" data-name="${item.Name.replace(/"/g, '&quot;')}" onclick="window.trackClickAndNavigate(this)">
-                    <div class="card-media-container">
-                        ${primaryMedia}
-                        <div class="absolute inset-0 bg-transparent z-10"></div>
-                    </div>
-                    <div class="card-body relative">
-                        <div class="mb-3 flex flex-wrap gap-1">${cats}</div>
-                        <h3>${item.Name}</h3>
-                        <p class="text-stone-500 text-base font-medium">📍 ${item.City ? item.City + ', ' : ''}${item.State ? item.State + ', ' : ''}India</p>
-                        <p class="text-stone-500 text-base font-medium">
-                            📅 ${item.FlexibleDates ? 'Flexible Dates' : (item.StartDisplay || item.Start) + (item.EndDisplay ? ' - ' + item.EndDisplay : '')}
-                        </p>
-                        ${hashtagsHtml}
-                    </div>
-                </div>`;
-            });
-            
-            document.getElementById('cardContainer').innerHTML = html || '<p class="col-span-full text-center py-20 text-stone-400">No matching experiences found.</p>';
-            observeVideos();
+            container.innerHTML = '';
+            appendNextCardBatch();
         }
 
         // Lazy Load Videos
         function observeVideos() {
-            const observer = new IntersectionObserver((entries) => {
-                entries.forEach(entry => {
-                    const iframe = entry.target;
-                    if (entry.isIntersecting) {
-                        if (!iframe.src) {
-                            iframe.src = iframe.dataset.src;
-                            iframe.onload = () => {
-                                iframe.classList.add('loaded');
-                                if (document.activeElement === iframe) {
-                                    document.activeElement.blur();
-                                }
-                                if (!window.isUserScrolling && !window.userHasInteractedWithFilters) {
-                                    window.scrollTo(0, 0);
-                                }
-                            };
-                            // Safety fallback for cached videos / slow trigger
-                            setTimeout(() => {
-                                iframe.classList.add('loaded');
-                            }, 1000);
+            if (!videoObserver) {
+                videoObserver = new IntersectionObserver((entries) => {
+                    entries.forEach(entry => {
+                        const iframe = entry.target;
+                        if (entry.isIntersecting) {
+                            if (!iframe.src) {
+                                iframe.src = iframe.dataset.src;
+                                iframe.onload = () => {
+                                    iframe.classList.add('loaded');
+                                    if (document.activeElement === iframe) {
+                                        document.activeElement.blur();
+                                    }
+                                    if (!window.isUserScrolling && !window.userHasInteractedWithFilters) {
+                                        window.scrollTo(0, 0);
+                                    }
+                                };
+                                setTimeout(() => {
+                                    iframe.classList.add('loaded');
+                                }, 1000);
+                            }
+                            videoObserver.unobserve(iframe);
                         }
-                    }
-                });
-            }, { threshold: 0.01, rootMargin: "0px 0px 0px 0px" });
+                    });
+                }, { threshold: 0.01, rootMargin: "100px 0px" });
+            }
             document.querySelectorAll('.lazy-video').forEach(vid => {
                 if (vid.src) {
                     vid.classList.add('loaded');
+                } else if (!vid.dataset.observed) {
+                    vid.dataset.observed = '1';
+                    videoObserver.observe(vid);
                 }
-                observer.observe(vid);
             });
         }
 
 
         window.clearCategory = function() {
             selectedSubCategories = [];
-            // Reset button styles
             document.querySelectorAll('#categoriesFilterContainer button').forEach(btn => {
-                btn.classList.remove('bg-[#a37c6b]', 'text-white', 'border-[#a37c6b]');
-                btn.classList.add('bg-white', 'text-stone-600', 'border-stone-200');
+                btn.classList.remove('selected');
             });
             window.history.replaceState({}, document.title, window.location.pathname);
             runFilter();
@@ -1338,127 +1446,58 @@
                 
             }
 
-            const filtered = allData.filter(i => {
-                
-                // 1. Combine EVERY field into one massive string of text
-                const searchableText = [
-                    i.Name,
-                    i.City,
-                    i.State,
-                    i.Cost,
-                    i.Inclusions,
-                    i.Org,
-                    i.CName,
-                    i.CEmail,
-                    i.CPhone,
-                    i.CNum,
-                    i.StartDisplay,
-                    i.EndDisplay,
-                    i.Start, // Includes raw YYYY-MM-DD
-                    i.End,   // Includes raw YYYY-MM-DD
-                    (i.Categories || []).join(' '),     // Convert array to string
-                    (i.SubCategories || []).join(' '),  // Convert subcategories array to string
-                    (i.Hashtags || []).join(' '),       // Convert hashtags array to string
-                    (i.ExternalLinks || []).join(' ')   // Convert array to string
-                ].join(' ').toLowerCase();
-                
-                // 2. Ensure EVERY separate word typed exists somewhere in that massive text block
-                const matchText = searchWords.length === 0 || searchWords.every(word => {
-                    // Escape any special characters in the search word so it doesn't break the regex
-                    const safeWord = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                    // The \b ensures the match starts at a word boundary (prevents 'abundance' matching 'dance')
-                    const regex = new RegExp('\\b' + safeWord, 'i'); 
-                    return regex.test(searchableText);
-                });
+            const searchRegexes = searchWords.map(word => {
+                const safeWord = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                return new RegExp('\\b' + safeWord, 'i');
+            });
 
-                const matchCategory = selectedSubCategories.length === 0 || 
-                                    (i.Categories && selectedSubCategories.some(cat => i.Categories.includes(cat))) ||
-                                    (i.SubCategories && selectedSubCategories.some(cat => i.SubCategories.includes(cat)));
-                
+            // Pre-filter once for State + Date + SearchText (reused for both filtered cards & subcategory badge counts)
+            const baseMatched = allData.filter(i => {
                 const matchState = !stateVal || (i.State && i.State.toLowerCase() === stateVal.toLowerCase());
-                
-                let matchDate = true;
+                if (!matchState) return false;
+
                 if (dStart || dEnd) {
-                    if (i.FlexibleDates) {
-                        matchDate = true;
-                    } else {
+                    if (!i.FlexibleDates) {
                         const expStart = i.Start;
-                        const expEnd = i.End || i.Start; 
-                        
+                        const expEnd = i.End || i.Start;
                         if (dStart && dEnd) {
-                            matchDate = (expStart <= dEnd) && (expEnd >= dStart);
+                            if (!((expStart <= dEnd) && (expEnd >= dStart))) return false;
                         } else if (dStart) {
-                            matchDate = (expEnd >= dStart);
+                            if (!(expEnd >= dStart)) return false;
                         } else if (dEnd) {
-                            matchDate = (expStart <= dEnd);
+                            if (!(expStart <= dEnd)) return false;
                         }
                     }
                 }
-                return matchText && matchCategory && matchDate && matchState;
+
+                if (searchRegexes.length > 0 && !searchRegexes.every(rx => rx.test(i._searchableText))) {
+                    return false;
+                }
+                return true;
             });
 
-            // Update subcategory badges dynamically based on OTHER filters (Search Words, State, Dates)
-            for (const [mainCat, subCats] of Object.entries(CATEGORY_DATA)) {
+            const filtered = selectedSubCategories.length === 0
+                ? baseMatched
+                : baseMatched.filter(i =>
+                    (i.Categories && selectedSubCategories.some(cat => i.Categories.includes(cat))) ||
+                    (i.SubCategories && selectedSubCategories.some(cat => i.SubCategories.includes(cat)))
+                );
+
+            // Count subcategory occurrences in a single fast pass over baseMatched
+            const subCounts = Object.create(null);
+            baseMatched.forEach(item => {
+                const seen = new Set();
+                (item.SubCategories || []).forEach(c => seen.add(c));
+                (item.Categories || []).forEach(c => seen.add(c));
+                seen.forEach(c => { subCounts[c] = (subCounts[c] || 0) + 1; });
+            });
+
+            for (const subCats of Object.values(CATEGORY_DATA)) {
                 subCats.forEach(sub => {
                     const safeId = sub.replace(/[^a-zA-Z0-9]/g, '');
-                    const badgeId = `badge-sub-${safeId}`;
-                    const badgeEl = document.getElementById(badgeId);
+                    const badgeEl = document.getElementById(`badge-sub-${safeId}`);
                     if (badgeEl) {
-                        const count = allData.filter(item => {
-                            const matchState = !stateVal || (item.State && item.State.toLowerCase() === stateVal.toLowerCase());
-                            if (!matchState) return false;
-
-                            let matchDate = true;
-                            if (dStart || dEnd) {
-                                if (item.FlexibleDates) {
-                                    matchDate = true;
-                               } else {
-                                    const expStart = item.Start;
-                                    const expEnd = item.End || item.Start; 
-                                    if (dStart && dEnd) {
-                                        matchDate = (expStart <= dEnd) && (expEnd >= dStart);
-                                    } else if (dStart) {
-                                        matchDate = (expEnd >= dStart);
-                                    } else if (dEnd) {
-                                        matchDate = (expStart <= dEnd);
-                                    }
-                                }
-                            }
-                            if (!matchDate) return false;
-
-                            const searchableText = [
-                                item.Name,
-                                item.City,
-                                item.State,
-                                item.Cost,
-                                item.Inclusions,
-                                item.Org,
-                                item.CName,
-                                item.CEmail,
-                                item.CPhone,
-                                item.CNum,
-                                item.StartDisplay,
-                                item.EndDisplay,
-                                item.Start,
-                                item.End,
-                                (item.Categories || []).join(' '),
-                                (item.SubCategories || []).join(' '),
-                                (item.Hashtags || []).join(' '),
-                                (item.ExternalLinks || []).join(' ')
-                            ].join(' ').toLowerCase();
-
-                            const matchText = searchWords.length === 0 || searchWords.every(word => {
-                                const safeWord = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                                const regex = new RegExp('\\b' + safeWord, 'i'); 
-                                return regex.test(searchableText);
-                            });
-                            if (!matchText) return false;
-
-                            const itemSubs = item.SubCategories || [];
-                            const itemCats = item.Categories || [];
-                            return itemSubs.includes(sub) || itemCats.includes(sub);
-                        }).length;
-
+                        const count = subCounts[sub] || 0;
                         if (count > 0) {
                             badgeEl.innerText = count;
                             badgeEl.classList.remove('hidden');
@@ -1469,7 +1508,7 @@
                     }
                 });
             }
-            
+
             renderCards(filtered);
             trackSearchEvent(filtered.length);
         }
@@ -1649,23 +1688,8 @@
             });
         }
 
-        // Setup initial dropdown states
-
-    </script>
-
-    <script type="module">
-        import { initializeApp, getApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { getAuth, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-
-        const firebaseConfig = window.GLOBAL_FIREBASE_CONFIG;
-
-        const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-        const auth = getAuth(app);
-        const provider = new GoogleAuthProvider();
-
-        
-
-        onAuthStateChanged(auth, (user) => {
+        // Auth State & URL Params (reusing compat Firebase SDK—no duplicate SDK download)
+        auth.onAuthStateChanged((user) => {
             const dropdownProfile = document.getElementById('dropdown-profile');
             const userEmailEl = document.getElementById('user-email');
             const logoutBtn = document.getElementById('logout-btn');
@@ -1689,20 +1713,16 @@
         const searchParam = urlParams.get('search');
 
         if (categoryParam) {
-            // Assign directly to the database category filter instead of the text input box
-            if (typeof selectedSubCategories !== 'undefined') {
-                if (!selectedSubCategories.includes(categoryParam)) {
-                    selectedSubCategories.push(categoryParam);
-                }
-                // Toggle the state of the button
-                setTimeout(() => {
-                    const btnId = `btn-sub-${categoryParam.replace(/[^a-zA-Z0-9]/g, '')}`;
-                    const btn = document.getElementById(btnId);
-                    if (btn) {
-                        btn.classList.add('selected');
-                    }
-                }, 500);
+            if (!selectedSubCategories.includes(categoryParam)) {
+                selectedSubCategories.push(categoryParam);
             }
+            setTimeout(() => {
+                const btnId = `btn-sub-${categoryParam.replace(/[^a-zA-Z0-9]/g, '')}`;
+                const btn = document.getElementById(btnId);
+                if (btn) {
+                    btn.classList.add('selected');
+                }
+            }, 500);
         }
 
         if (searchParam) {
@@ -1719,19 +1739,11 @@
             }
         }
 
-        if ((categoryParam || tagParam || searchParam) && typeof allData !== 'undefined' && allData.length > 0) {
-            runFilter();
-        }
         const loginBtnMenuEl = document.getElementById('login-btn-menu');
-        if (loginBtnMenuEl) loginBtnMenuEl.onclick = () => signInWithPopup(auth, provider);
+        if (loginBtnMenuEl) loginBtnMenuEl.onclick = () => auth.signInWithPopup(provider);
 
         const logoutBtnEl = document.getElementById('logout-btn');
-        if (logoutBtnEl) logoutBtnEl.onclick = () => signOut(auth);
-
-        // Check for category search parameters in the URL when the page loads
-        
-
-        
+        if (logoutBtnEl) logoutBtnEl.onclick = () => auth.signOut();
     </script>
 <!-- Build timestamp to ensure new deployment hash: 2026-06-29T10:42:50 -->
 <div id="site-footer"></div>
