@@ -1221,7 +1221,17 @@ if (flexibleDatesCheckbox) {
                 if(editId) {
                     await updateDoc(doc(db, "retreats", editId), data);
                 } else {
-                    const baseSlug = (data.retreatName || 'experience').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+                    const locationWords = (data.city || '')
+                        .trim()
+                        .split(/[\s,;|()\/]+/)
+                        .map(w => w.replace(/[^a-zA-Z0-9-]/g, ''))
+                        .filter(Boolean);
+                    const lastLocationWord = locationWords.length ? locationWords[locationWords.length - 1] : '';
+                    const slugParts = [data.retreatName, lastLocationWord, data.state]
+                        .map(v => (v || '').trim())
+                        .filter(Boolean)
+                        .join(' ');
+                    const baseSlug = (slugParts || 'experience').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
                     let slug = baseSlug || 'experience';
                     let counter = 1;
                     let isUnique = false;

@@ -253,6 +253,9 @@
 
 
         .card { 
+            display: block;
+            text-decoration: none;
+            color: inherit;
             background: white; 
             border-radius: 24px; 
             overflow: hidden; 
@@ -743,7 +746,6 @@
                     experienceSlug: slug
                 });
             }
-            window.location.href = `/experience/${slug || id}`;
         };
 
         function trackSearchEvent(resultsCount) {
@@ -1238,8 +1240,10 @@
                     </p>`;
             }
 
+            const cardHref = `/experience/${encodeURIComponent(item.slug || item.id)}`;
+
             return `
-            <div class="card relative" data-id="${item.id}" data-slug="${item.slug || ''}" data-name="${item.Name.replace(/"/g, '&quot;')}" onclick="window.trackClickAndNavigate(this)">
+            <a href="${cardHref}" class="card relative" data-id="${item.id}" data-slug="${item.slug || ''}" data-name="${item.Name.replace(/"/g, '&quot;')}" onclick="window.trackClickAndNavigate(this)">
                 <div class="card-media-container">
                     ${primaryMedia}
                     <div class="absolute inset-0 bg-transparent z-10"></div>
@@ -1253,7 +1257,7 @@
                     </p>
                     ${hashtagsHtml}
                 </div>
-            </div>`;
+            </a>`;
         }
 
         function appendNextCardBatch() {

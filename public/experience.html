@@ -9,13 +9,27 @@
     <meta name="author" content="Experiential Holidays">
     <meta name="robots" content="index, follow">
 
-    <link rel="canonical" href="https://experientialholidays.info/">
     <meta property="og:type" content="website">
     <meta property="og:title" content="Experiential Holidays India">
     <meta property="og:description" content="Discover meaningful retreats and transformational experiences across India.">
-    <meta property="og:url" content="https://experientialholidays.info/">
     <meta property="og:image" content="https://experientialholidays.info/assets/share-image.jpg">
     <meta property="og:site_name" content="Experiential Holidays">
+    <script>
+        (function() {
+            var selfUrl = 'https://experientialholidays.info' + window.location.pathname;
+            var canonEl = document.createElement('link');
+            canonEl.rel = 'canonical';
+            canonEl.id = 'dynamic-canonical';
+            canonEl.href = selfUrl;
+            document.head.appendChild(canonEl);
+
+            var ogUrlEl = document.createElement('meta');
+            ogUrlEl.setAttribute('property', 'og:url');
+            ogUrlEl.id = 'dynamic-og-url';
+            ogUrlEl.content = selfUrl;
+            document.head.appendChild(ogUrlEl);
+        })();
+    </script>
 
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-W1N6TNTMJQ"></script>
     <script>
@@ -831,8 +845,21 @@
             if (loading) loading.remove();
 
             document.title = `${i.Name} | Experiential Holidays`;
-            const canonical = document.querySelector("link[rel='canonical']");
-            if(canonical) canonical.href = window.location.href;
+            const selfCanonicalUrl = `https://experientialholidays.info/experience/${encodeURIComponent(i.slug || i.id)}`;
+            let canonical = document.querySelector("link[rel='canonical']");
+            if (!canonical) {
+                canonical = document.createElement('link');
+                canonical.rel = 'canonical';
+                document.head.appendChild(canonical);
+            }
+            canonical.href = selfCanonicalUrl;
+            let ogUrl = document.querySelector("meta[property='og:url']");
+            if (!ogUrl) {
+                ogUrl = document.createElement('meta');
+                ogUrl.setAttribute('property', 'og:url');
+                document.head.appendChild(ogUrl);
+            }
+            ogUrl.setAttribute('content', selfCanonicalUrl);
 
             const metaDesc = document.querySelector('meta[name="description"]');
             if(metaDesc) metaDesc.setAttribute('content', (i.Description || '').substring(0,160));
