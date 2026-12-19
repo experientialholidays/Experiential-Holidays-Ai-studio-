@@ -14,6 +14,7 @@
     <meta property="og:description" content="Discover meaningful retreats and transformational experiences across India.">
     <meta property="og:image" content="https://experientialholidays.info/assets/share-image.jpg">
     <meta property="og:site_name" content="Experiential Holidays">
+    <!-- PRERENDER_HEAD_META_START -->
     <script>
         (function() {
             var selfUrl = 'https://experientialholidays.info' + window.location.pathname;
@@ -30,6 +31,7 @@
             document.head.appendChild(ogUrlEl);
         })();
     </script>
+    <!-- PRERENDER_HEAD_META_END -->
 
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-W1N6TNTMJQ"></script>
     <script>
@@ -62,6 +64,7 @@
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
     <script src="/search-tracker.js"></script>
 
+    <!-- PRERENDER_SCHEMA_START -->
     <script type="application/ld+json">
     {
         "@context": "https://schema.org",
@@ -71,6 +74,7 @@
         "description": "Curated retreats and experiential travel opportunities across India."
     }
     </script>
+    <!-- PRERENDER_SCHEMA_END -->
 
     <style>
         :root { 
@@ -393,14 +397,14 @@
     <div id="site-navbar"></div>
     <script src="/navbar.js"></script>
 
-    <div id="loading-state" class="max-w-4xl mx-auto py-20 text-center text-stone-400 font-bold">
+    <!-- PRERENDER_LOADING_START --><div id="loading-state" class="max-w-4xl mx-auto py-20 text-center text-stone-400 font-bold">
         Loading experience...
-    </div>
+    </div><!-- PRERENDER_LOADING_END -->
 
     <div id="experience-container">
-        <div id="modal-top-info" class="w-full max-w-5xl mx-auto px-5 pt-8 pb-2"></div>
-        <div id="modal-carousel"></div>
-        <div id="modal-content" class="w-full max-w-5xl mx-auto px-5 pt-6"></div>
+        <div id="modal-top-info" class="w-full max-w-5xl mx-auto px-5 pt-8 pb-2"><!-- PRERENDER_TOP_INFO --></div>
+        <div id="modal-carousel"><!-- PRERENDER_CAROUSEL --></div>
+        <div id="modal-content" class="w-full max-w-5xl mx-auto px-5 pt-6"><!-- PRERENDER_CONTENT --></div>
     </div>
 
     <div id="lightbox">
@@ -579,15 +583,19 @@
                 }
             }).then((doc) => {
                 if (!doc || !doc.exists) {
+                    const notFoundHtml = `
+                        <div class="py-12 text-center text-stone-500 max-w-md mx-auto px-4">
+                            <h2 class="text-2xl font-black text-stone-800 mb-2">Experience Not Found</h2>
+                            <p class="text-sm">We couldn't find the requested experience. It might have been removed or the link is invalid.</p>
+                            <a href="/" class="inline-block mt-6 px-5 py-2.5 bg-[#a37c6b] text-white rounded-xl text-sm font-bold shadow hover:bg-[#8e6b5c] transition">Go Back Home</a>
+                        </div>
+                    `;
                     const loading = document.getElementById('loading-state');
+                    const container = document.getElementById('experience-container');
                     if (loading) {
-                        loading.innerHTML = `
-                            <div class="py-12 text-center text-stone-500 max-w-md mx-auto px-4">
-                                <h1 class="text-2xl font-black text-stone-800 mb-2">Experience Not Found</h1>
-                                <p class="text-sm">We couldn't find the requested experience. It might have been removed or the link is invalid.</p>
-                                <a href="/" class="inline-block mt-6 px-5 py-2.5 bg-[#a37c6b] text-white rounded-xl text-sm font-bold shadow hover:bg-[#8e6b5c] transition">Go Back Home</a>
-                            </div>
-                        `;
+                        loading.innerHTML = notFoundHtml;
+                    } else if (container) {
+                        container.innerHTML = notFoundHtml;
                     }
                     return;
                 }
@@ -646,7 +654,7 @@
                 if (loading) {
                     loading.innerHTML = `
                         <div class="py-12 text-center text-red-600 px-4 max-w-md mx-auto">
-                            <h1 class="text-2xl font-black mb-2">Error Loading Experience</h1>
+                            <h2 class="text-2xl font-black mb-2">Error Loading Experience</h2>
                             <p class="text-sm text-stone-500">${error.message || error}</p>
                             <button onclick="window.location.reload()" class="inline-block mt-6 px-5 py-2.5 bg-[#a37c6b] text-white rounded-xl text-sm font-bold shadow hover:bg-[#8e6b5c] transition">Retry</button>
                         </div>

@@ -1,6 +1,8 @@
 User-agent: *
 Allow: /
 Disallow: /search-analytics.html
+Disallow: /search-analytics
 Disallow: /dashboard.html
+Disallow: /dashboard
 
 Sitemap: https://experientialholidays.info/sitemap.xml

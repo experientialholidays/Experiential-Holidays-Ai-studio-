@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Submit an Experience</title>
+    <link rel="canonical" href="https://experientialholidays.info/submit">
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="/config.js"></script>
@@ -1112,9 +1113,16 @@ if (flexibleDatesCheckbox) {
                 const fileInputs = document.querySelectorAll('.file-input-item');
                 for (let input of fileInputs) {
                     if (input.files[0]) {
+                        const file = input.files[0];
                         const userFolder = auth.currentUser.email;
-                        const sRef = ref(storage, `retreats/${userFolder}/${Date.now()}_${input.files[0].name}`);
-                        const snap = await uploadBytes(sRef, input.files[0]);
+                        const sRef = ref(storage, `retreats/${userFolder}/${Date.now()}_${file.name}`);
+                        const uploadMetadata = {
+                            cacheControl: 'public, max-age=31536000, immutable'
+                        };
+                        if (file.type) {
+                            uploadMetadata.contentType = file.type;
+                        }
+                        const snap = await uploadBytes(sRef, file, uploadMetadata);
                         newFileUrls.push(await getDownloadURL(snap.ref));
                     }
                 }
