@@ -25,6 +25,7 @@ function copyFolderSync(from, to) {
   if (!fs.existsSync(from)) return;
   fs.mkdirSync(to, { recursive: true });
   fs.readdirSync(from).forEach(element => {
+    if (element === 'aistudio') return;
     const srcPath = path.join(from, element);
     const destPath = path.join(to, element);
     if (fs.lstatSync(srcPath).isDirectory()) {
