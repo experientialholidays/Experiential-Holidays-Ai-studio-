@@ -448,6 +448,7 @@
 
         let allData = [];
         let currentMedia = [];
+        let currentOriginalMap = {};
         let currentMediaIndex = 0;
         let activeDetailMedia = 0;
 
@@ -613,6 +614,15 @@
                 let media = Array.isArray(r.fileUrls) ? [...r.fileUrls] : [];
                 let videos = Array.isArray(r.videoLinks) ? [...r.videoLinks] : [];
                 media = media.concat(videos);
+
+                currentOriginalMap = {};
+                if (Array.isArray(r.originalFileUrls)) {
+                    r.originalFileUrls.forEach(entry => {
+                        if (entry && entry.url && entry.originalUrl) {
+                            currentOriginalMap[entry.url] = entry.originalUrl;
+                        }
+                    });
+                }
 
                 const experience = {
                     id: doc.id,
@@ -1234,7 +1244,20 @@
                     <iframe src="https://www.youtube.com/embed/${ytId}?autoplay=1" style="width:min(96vw,1200px);height:min(80vh,700px);border-radius:22px;" allow="autoplay; fullscreen" allowfullscreen></iframe>
                 `;
             } else if (isImage(url)) {
-                container.innerHTML = `<img src="${url}" loading="lazy" decoding="async" alt="Media">`;
+                const originalUrl = currentOriginalMap[url];
+                const activeSlideIndex = currentMediaIndex;
+                container.innerHTML = `<img id="lightbox-active-img" src="${url}" decoding="async" alt="Media">`;
+                if (originalUrl && originalUrl !== url) {
+                    const hiRes = new Image();
+                    hiRes.decoding = 'async';
+                    hiRes.onload = () => {
+                        const activeImg = document.getElementById('lightbox-active-img');
+                        if (activeImg && currentMediaIndex === activeSlideIndex) {
+                            activeImg.src = originalUrl;
+                        }
+                    };
+                    hiRes.src = originalUrl;
+                }
             } else if (pdfFile) {
                 container.innerHTML = `
                     <iframe src="https://drive.google.com/viewerng/viewer?embedded=true&url=${encodeURIComponent(url)}" style="width:96vw;height:92vh;background:white;border-radius:18px;"></iframe>

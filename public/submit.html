@@ -279,6 +279,85 @@
         const STATES = ["Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chandigarh", "Chhattisgarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand", "Karnataka", "Kerala", "Ladakh", "Lakshadweep", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Puducherry", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal"];
         // Tracks existing database attachments currently loaded into Edit View
         let existingFileUrls = [];
+        let existingOriginalFileUrls = [];
+
+        async function compressImageForUpload(file, maxDimension = 1400, quality = 0.82) {
+            if (!file || !file.type || !file.type.startsWith('image/')) return null;
+            if (file.type === 'image/gif' || file.type === 'image/svg+xml') return null;
+
+            let source = null;
+            let width = 0;
+            let height = 0;
+            let shouldCloseBitmap = false;
+
+            try {
+                if (typeof createImageBitmap === 'function') {
+                    source = await createImageBitmap(file, { imageOrientation: 'from-image' });
+                    width = source.width;
+                    height = source.height;
+                    shouldCloseBitmap = true;
+                } else {
+                    const dataUrl = await new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.onerror = reject;
+                        reader.readAsDataURL(file);
+                    });
+                    source = await new Promise((resolve, reject) => {
+                        const img = new Image();
+                        img.onload = () => resolve(img);
+                        img.onerror = reject;
+                        img.src = dataUrl;
+                    });
+                    width = source.naturalWidth || source.width;
+                    height = source.naturalHeight || source.height;
+                }
+
+                if (!width || !height) return null;
+
+                let targetWidth = width;
+                let targetHeight = height;
+                if (Math.max(width, height) > maxDimension) {
+                    const scale = maxDimension / Math.max(width, height);
+                    targetWidth = Math.round(width * scale);
+                    targetHeight = Math.round(height * scale);
+                }
+
+                const canvas = document.createElement('canvas');
+                canvas.width = targetWidth;
+                canvas.height = targetHeight;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(source, 0, 0, targetWidth, targetHeight);
+
+                const toBlobAsync = (type, q) => new Promise(resolve => canvas.toBlob(resolve, type, q));
+                let blob = await toBlobAsync('image/webp', quality);
+                let ext = 'webp';
+                let mimeType = 'image/webp';
+
+                if (!blob || blob.type !== 'image/webp') {
+                    blob = await toBlobAsync('image/jpeg', quality);
+                    ext = 'jpg';
+                    mimeType = 'image/jpeg';
+                }
+
+                if (!blob || blob.size >= file.size) return null;
+
+                const baseName = (file.name || 'poster').replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+                return {
+                    blob,
+                    ext,
+                    mimeType,
+                    fileName: `${baseName}.${ext}`
+                };
+            } catch (err) {
+                console.warn('Image compression skipped, using original file:', err);
+                return null;
+            } finally {
+                if (shouldCloseBitmap && source && typeof source.close === 'function') {
+                    source.close();
+                }
+            }
+        }
 
         const stateSelect = document.getElementById('state');
         stateSelect.innerHTML = `<option value="">Select State</option>`;
@@ -939,7 +1018,18 @@ if (flexibleDatesCheckbox) {
             console.warn("Storage deletion bypassed or file already missing from bucket:", error);
         }
 
+        const matchedOriginal = existingOriginalFileUrls.find(entry => entry && entry.url === fileUrlToDelete && entry.originalUrl);
+        if (matchedOriginal && matchedOriginal.originalUrl !== fileUrlToDelete) {
+            try {
+                const origRef = ref(storage, matchedOriginal.originalUrl);
+                await deleteObject(origRef);
+            } catch (error) {
+                console.warn("Original file deletion bypassed or already missing:", error);
+            }
+        }
+
         existingFileUrls.splice(index, 1);
+        existingOriginalFileUrls = existingOriginalFileUrls.filter(entry => entry && entry.url !== fileUrlToDelete);
         renderExistingFiles();
     }
 };
@@ -1061,10 +1151,9 @@ if (flexibleDatesCheckbox) {
                 r.externalLinks.forEach(link => createExternalLinkRow(link));
             }
             
-            if (r.fileUrls && r.fileUrls.length > 0) {
-                existingFileUrls = [...r.fileUrls];
-                renderExistingFiles();
-            }
+            existingFileUrls = Array.isArray(r.fileUrls) ? [...r.fileUrls] : [];
+            existingOriginalFileUrls = Array.isArray(r.originalFileUrls) ? [...r.originalFileUrls] : [];
+            renderExistingFiles();
 
             document.getElementById('form-title').innerText = "Update Experience";
             document.getElementById('cancel-edit').classList.remove('hidden');
@@ -1110,12 +1199,48 @@ if (flexibleDatesCheckbox) {
             btn.innerText = "PROCESSING..."; btn.disabled = true;
             try {
                 let newFileUrls = [];
+                let newOriginalFileUrls = [];
                 const fileInputs = document.querySelectorAll('.file-input-item');
-                for (let input of fileInputs) {
-                    if (input.files[0]) {
-                        const file = input.files[0];
-                        const userFolder = auth.currentUser.email;
-                        const sRef = ref(storage, `retreats/${userFolder}/${Date.now()}_${file.name}`);
+                const filesToUpload = Array.from(fileInputs)
+                    .map(input => input.files && input.files[0])
+                    .filter(Boolean);
+
+                for (let idx = 0; idx < filesToUpload.length; idx++) {
+                    const file = filesToUpload[idx];
+                    btn.innerText = filesToUpload.length > 1
+                        ? `UPLOADING ${idx + 1}/${filesToUpload.length}...`
+                        : "PROCESSING...";
+                    const userFolder = auth.currentUser.email;
+                    const ts = Date.now();
+                    const compressed = await compressImageForUpload(file, 1400, 0.82);
+
+                    if (compressed) {
+                        const compressedRef = ref(storage, `retreats/${userFolder}/${ts}_${compressed.fileName}`);
+                        const originalRef = ref(storage, `retreats/${userFolder}/original_${ts}_${file.name}`);
+                        const compressedMeta = {
+                            cacheControl: 'public, max-age=31536000, immutable',
+                            contentType: compressed.mimeType
+                        };
+                        const originalMeta = {
+                            cacheControl: 'public, max-age=31536000, immutable'
+                        };
+                        if (file.type) {
+                            originalMeta.contentType = file.type;
+                        }
+
+                        const [compressedSnap, originalSnap] = await Promise.all([
+                            uploadBytes(compressedRef, compressed.blob, compressedMeta),
+                            uploadBytes(originalRef, file, originalMeta)
+                        ]);
+                        const [compressedUrl, originalUrl] = await Promise.all([
+                            getDownloadURL(compressedSnap.ref),
+                            getDownloadURL(originalSnap.ref)
+                        ]);
+
+                        newFileUrls.push(compressedUrl);
+                        newOriginalFileUrls.push({ url: compressedUrl, originalUrl });
+                    } else {
+                        const sRef = ref(storage, `retreats/${userFolder}/${ts}_${file.name}`);
                         const uploadMetadata = {
                             cacheControl: 'public, max-age=31536000, immutable'
                         };
@@ -1128,6 +1253,7 @@ if (flexibleDatesCheckbox) {
                 }
 
                 const finalFileUrls = [...existingFileUrls, ...newFileUrls];
+                const finalOriginalFileUrls = [...existingOriginalFileUrls, ...newOriginalFileUrls];
 
                 let selectedSubCats = [];
                 let selectedMainCatsSet = new Set();
@@ -1212,7 +1338,8 @@ if (flexibleDatesCheckbox) {
                                      .filter(v => v !== ""),
                     
                     externalLinks: externalLinksArray,
-                    fileUrls: finalFileUrls
+                    fileUrls: finalFileUrls,
+                    originalFileUrls: finalOriginalFileUrls
                 };
 
                 // Initialize metrics to 0 only for new posts
